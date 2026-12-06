@@ -1,0 +1,5 @@
+{
+  "name": "leadstart-translate-worker",
+  "main": "lang-worker.js",
+  "compatibility_date": "2026-12-06"
+}
