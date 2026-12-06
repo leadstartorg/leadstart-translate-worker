@@ -18,25 +18,41 @@ const LANG_CODES = new Set([
   "vi", "cy", "xh", "yi", "yo", "yua", "zu"
 ]);
 
+// Map each TLD to the exact encrypted secret name configured in Cloudflare
+const TLD_TOKEN_BINDINGS = {
+  org: "LEADSTART_TOKEN_ORG",
+  media: "LEADSTART_TOKEN_MEDIA",
+  studio: "LEADSTART_TOKEN_STUDIO",
+  shop: "LEADSTART_TOKEN_SHOP",
+  network: "LEADSTART_TOKEN_NETWORK",
+  business: "LEADSTART_TOKEN_BUSINESS",
+};
+
+function getTokenForHost(hostname, env) {
+  const match = hostname.match(/\.(org|media|studio|shop|network|business)$/);
+  if (!match) return null;
+
+  const bindingName = TLD_TOKEN_BINDINGS[match[1]];
+  return bindingName ? env[bindingName] : null;
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     const hostname = url.hostname.toLowerCase();
     const labels = hostname.split(".");
 
-    // Match leading subdomain label on hosts such as <lang>.example.com
     const candidateLang = labels.length >= 3 ? labels[0] : "";
     const lang = LANG_CODES.has(candidateLang) ? candidateLang : null;
+    const token = getTokenForHost(hostname, env);
 
-    if (!lang) {
+    if (!lang || !token) {
       return fetch(request);
     }
 
     const headers = new Headers(request.headers);
-
-    // Replace with the exact header names specified by Leadstart Translate
     headers.set("X-Leadstart-Lang", lang);
-    headers.set("X-Leadstart-Token", env.LEADSTART_TOKEN);
+    headers.set("X-Leadstart-Token", token);
     headers.set("X-Forwarded-Host", hostname);
 
     const upstreamRequest = new Request(url.toString(), {
