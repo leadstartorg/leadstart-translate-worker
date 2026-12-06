@@ -1,5 +1,5 @@
 {
-  "name": "leadstart-translate-worker",
+  "name": "leadstart-translate-worker-js",
   "main": "lang-worker.js",
   "compatibility_date": "2026-12-06",
   "observability": {
