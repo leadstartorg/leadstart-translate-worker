@@ -1,5 +1,21 @@
 {
   "name": "leadstart-translate-worker",
   "main": "lang-worker.js",
-  "compatibility_date": "2026-12-06"
+  "compatibility_date": "2026-12-06",
+  "observability": {
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1,
+      "invocation_logs": true,
+      "persist": true
+    },
+    "traces": {
+      "enabled": false,
+      "head_sampling_rate": 1,
+      "persist": true
+    },
+    "issue_detection": {
+      "enabled": false
+    }
+  }
 }
