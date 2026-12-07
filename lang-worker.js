@@ -1,168 +1,185 @@
-const LANG_CODES = new Set([
-  "ab", "ace", "ach", "af", "sq", "alz", "am", "ar", "hy", "as", "awa", "ay",
-  "az", "ban", "bm", "ba", "eu", "btx", "bts", "bbc", "be", "bem", "bn", "bew",
-  "bho", "bik", "bs", "br", "bg", "bua", "yue", "ca", "ceb", "ny", "zh-cn",
-  "zh-tw", "cv", "co", "crh", "hr", "cs", "da", "din", "dv", "doi", "dov",
-  "nl", "dz", "eo", "et", "ee", "fj", "tl", "fi", "fr", "fr-fr", "fr-ca",
-  "fy", "ff", "gaa", "gl", "lg", "ka", "de", "el", "gn", "gu", "ht", "cnh",
-  "ha", "haw", "he", "hil", "hi", "hmn", "hu", "hrx", "is", "ig", "ilo", "id",
-  "ga", "it", "ja", "jv", "kn", "pam", "kk", "km", "cgg", "rw", "ktu", "gom",
-  "ko", "kri", "ku", "ckb", "ky", "lo", "ltg", "la", "lv", "lij", "li", "ln",
-  "lt", "lmo", "luo", "lb", "mk", "mai", "mak", "mg", "ms", "ms-arab", "ml",
-  "mt", "mi", "mr", "chm", "mni-mtei", "min", "lus", "mn", "my", "nr", "new",
-  "ne", "nso", "no", "nus", "oc", "or", "om", "pag", "pap", "ps", "fa", "pl",
-  "pt", "pt-pt", "pt-br", "pa", "pa-arab", "qu", "rom", "ro", "rn", "ru", "sm",
-  "sg", "sa", "gd", "sr", "st", "crs", "shn", "sn", "scn", "szl", "sd", "si",
-  "sk", "sl", "so", "es", "su", "sw", "ss", "sv", "tg", "ta", "tt", "te",
-  "tet", "th", "ti", "ts", "tn", "tr", "tk", "ak", "uk", "ur", "ug", "uz",
-  "vi", "cy", "xh", "yi", "yo", "yua", "zu"
-]);
 
-const TLD_TOKEN_BINDINGS = {
-  org: "LEADSTART_TOKEN_ORG",
-  media: "LEADSTART_TOKEN_MEDIA",
-  studio: "LEADSTART_TOKEN_STUDIO",
-  shop: "LEADSTART_TOKEN_SHOP",
-  network: "LEADSTART_TOKEN_NETWORK",
-  business: "LEADSTART_TOKEN_BUSINESS",
-};
+const ROOT_TOKEN_BINDINGS = Object.freeze({
+  "leadstart.org": "LEADSTART_TOKEN_ORG",
+  "leadstart.media": "LEADSTART_TOKEN_MEDIA",
+  "leadstart.studio": "LEADSTART_TOKEN_STUDIO",
+  "leadstart.shop": "LEADSTART_TOKEN_SHOP",
+  "leadstart.network": "LEADSTART_TOKEN_NETWORK",
+  "leadstart.business": "LEADSTART_TOKEN_BUSINESS",
+});
 
-// === WP STATELESS / GCS CONFIGURATION (.media ONLY) ===
-const GCS_BUCKET = "assets.leadstart.org";
-const CDN_DOMAIN = "cdn.leadstart.media";
-const MEDIA_HOSTS = new Set([CDN_DOMAIN]);
-const ASSET_EXT_RE = /\.(jpe?g|png|gif|webp|svg|ico|mp3|ogg|mp4|webm|mov|avi|wmv|mpe?g|mpg|woff2?|ttf|otf|eot|pdf|docx?|rtf|txt|css|js|json|xml)$/i;
+const LANG_CODES = new Set(`
+ab ace ach af sq alz am ar hy as awa ay az ban bm ba eu btx
+bts bbc be bem bn bew bho bik bs br bg bua yue ca ceb ny zh-cn zh-tw
+cv co crh hr cs da din dv doi dov nl dz en eo et ee fj tl
+fi fr fr-fr fr-ca fy ff gaa gl lg ka de el gn gu ht cnh ha haw
+he hil hi hmn hu hrx is ig ilo id ga it ja jv kn pam kk km
+cgg rw ktu gom ko kri ku ckb ky lo ltg la lv lij li ln lt lmo
+luo lb mk mai mak mg ms ms-arab ml mt mi mr chm mni-mtei min lus mn my
+nr new ne nso no nus oc or om pag pap ps fa pl pt pt-pt pt-br pa
+pa-arab qu rom ro rn ru sm sg sa gd sr st crs shn sn scn szl sd
+si sk sl so es su sw ss sv tg ta tt te tet th ti ts tn
+tr tk ak uk ur ug uz vi cy xh yi yo yua zu
+`.trim().split(/\s+/));
 
-// === WORDPRESS COOKIE CACHE CONFIGURATION ===
-const CACHE_SECONDS = 604800; // 7 days
+function languageRoute(hostname) {
+  const host = hostname.toLowerCase();
 
-class ImgSrcRewriter {
-  element(el) {
-    const src = el.getAttribute("src");
-    const dataSrc = el.getAttribute("data-src");
-    const attrs = ["src", "srcset", "data-src", "data-srcset"];
+  for (const [root, binding] of Object.entries(ROOT_TOKEN_BINDINGS)) {
+    const suffix = "." + root;
 
-    for (const attr of attrs) {
-      const val = el.getAttribute(attr);
-      if (val && val.includes(GCS_BUCKET)) {
-        el.setAttribute(attr, val.replaceAll(GCS_BUCKET, CDN_DOMAIN));
-      }
+    if (!host.endsWith(suffix)) continue;
+
+    const lang = host.slice(0, -suffix.length);
+
+    if (!lang || lang.includes(".") || !LANG_CODES.has(lang)) {
+      return null;
     }
 
-    if (src && !dataSrc && src.includes(CDN_DOMAIN)) {
-      el.setAttribute("data-src", src);
-    }
+    return { root, lang, binding };
   }
+
+  return null;
 }
 
-function isMediaOnlyHost(hostname) {
-  return hostname.endsWith(".media") && MEDIA_HOSTS.has(hostname);
+function isPrivateAdminPath(pathname) {
+  return /^\/(?:wp-admin(?:\/|$)|wp-login\.php$|wp-cron\.php$|wp-json(?:\/|$)|xmlrpc\.php$)/i.test(pathname);
 }
 
-function getTokenForHost(hostname, env) {
-  const match = hostname.match(/\.(org|media|studio|shop|network|business)$/);
-  if (!match) return null;
-
-  const bindingName = TLD_TOKEN_BINDINGS[match[1]];
-  return bindingName ? env[bindingName] : null;
-}
-
-function hasBypassCookie(request) {
-  const cookie = request.headers.get("Cookie");
-  if (!cookie) return false;
-  return (
-    cookie.includes("wordpress_logged") ||
-    cookie.includes("comment_") ||
-    cookie.includes("wordpress_sec")
-  );
-}
-
-async function handleMediaOffload(request, url) {
-  const path = url.pathname + url.search;
-  const isAdminRequest = path.includes("/wp-admin/") || path.includes("/wp-login.php");
-  const isAsset = ASSET_EXT_RE.test(path);
-
-  const gcsUrl = `https://storage.googleapis.com/${GCS_BUCKET}${path}`;
-  const gcsResponse = await fetch(gcsUrl, {
-    method: request.method,
-    headers: request.headers,
-    redirect: "follow",
+function plain(status, message, extraHeaders = {}) {
+  return new Response(message, {
+    status,
+    headers: {
+      "Content-Type": "text/plain; charset=utf-8",
+      "Cache-Control": "no-store",
+      ...extraHeaders,
+    },
   });
-
-  if (isAdminRequest) {
-    return gcsResponse;
-  }
-
-  const contentType = gcsResponse.headers.get("Content-Type") || "";
-  if (!contentType.includes("text/html") || isAsset) {
-    const headers = new Headers(gcsResponse.headers);
-    headers.set("Access-Control-Allow-Origin", "*");
-    headers.set("Access-Control-Allow-Methods", "GET,HEAD,OPTIONS");
-    headers.set("Access-Control-Allow-Headers", "Content-Type");
-    headers.set("Cache-Control", "public, max-age=31536000, immutable");
-
-    return new Response(gcsResponse.body, {
-      status: gcsResponse.status,
-      headers,
-    });
-  }
-
-  return new HTMLRewriter()
-    .on("img", new ImgSrcRewriter())
-    .on("source", new ImgSrcRewriter())
-    .transform(gcsResponse);
-}
-
-async function handleWordPressWithCookieCache(request) {
-  if (hasBypassCookie(request)) {
-    const bustedRequest = new Request(request, { cf: { cacheTtl: -1 } });
-    const response = await fetch(bustedRequest);
-    const newHeaders = new Headers(response.headers);
-    newHeaders.append("wp-cache-busted", "true");
-
-    return new Response(response.body, {
-      status: response.status,
-      statusText: response.statusText,
-      headers: newHeaders,
-    });
-  }
-
-  return fetch(new Request(request, { cf: { cacheTtl: CACHE_SECONDS } }));
 }
 
 export default {
   async fetch(request, env) {
-    const url = new URL(request.url);
-    const hostname = url.hostname.toLowerCase();
+    const incoming = new URL(request.url);
+    const route = languageRoute(incoming.hostname);
 
-    // 1. WP Stateless / GCS media offload strictly for .media hosts
-    if (isMediaOnlyHost(hostname)) {
-      return handleMediaOffload(request, url);
+    // Leave unrelated subdomains unchanged.
+    if (!route) {
+      return fetch(request);
     }
 
-    // 2. Language subdomain token injection across the six TLDs
-    const labels = hostname.split(".");
-    const candidateLang = labels.length >= 3 ? labels[0] : "";
-    const lang = LANG_CODES.has(candidateLang) ? candidateLang : null;
-    const token = getTokenForHost(hostname, env);
+    // Admin, API and authentication requests use the primary host.
+    if (isPrivateAdminPath(incoming.pathname)) {
+      const destination = new URL(incoming.toString());
+      destination.hostname = route.root;
+      destination.protocol = "https:";
+      destination.port = "";
 
-    if (lang && token) {
-      const headers = new Headers(request.headers);
-      headers.set("X-Leadstart-Lang", lang);
-      headers.set("X-Leadstart-Token", token);
-      headers.set("X-Forwarded-Host", hostname);
+      return Response.redirect(destination.toString(), 307);
+    }
 
-      const upstreamRequest = new Request(url.toString(), {
-        method: request.method,
-        headers,
-        body: request.body,
-        redirect: "manual",
+    // Each WordPress installation has a separate shared secret.
+    // Also accept the original .org secret name.
+    const token = env[route.binding] || (
+      route.root === "leadstart.org"
+        ? env.LEADSTART_TOKEN
+        : undefined
+    );
+
+    if (typeof token !== "string" || !token) {
+      return plain(
+        503,
+        `Leadstart Translate: Worker secret ${route.binding} is not configured for ${route.root}.`
+      );
+    }
+
+    // Fetch the actual WordPress site, not the language subdomain.
+    const origin = new URL(incoming.toString());
+    origin.hostname = route.root;
+    origin.protocol = "https:";
+    origin.port = "";
+
+    const headers = new Headers(request.headers);
+
+    // Strip client-supplied language and authentication signals.
+    for (const header of [...headers.keys()]) {
+      if (
+        /^x-(?:lst|leadstart)-/i.test(header) ||
+        header.toLowerCase() === "x-forwarded-host"
+      ) {
+        headers.delete(header);
+      }
+    }
+
+    headers.delete("host");
+
+    // These are the names expected by the LST WordPress router.
+    headers.set("X-LST-Lang", route.lang);
+    headers.set("X-LST-Edge-Token", token);
+    headers.set("Cache-Control", "no-cache");
+
+    const upstreamRequest = new Request(origin.toString(), {
+      method: request.method,
+      headers,
+      body:
+        request.method === "GET" || request.method === "HEAD"
+          ? undefined
+          : request.body,
+      redirect: "manual",
+    });
+
+    let upstream;
+
+    try {
+      upstream = await fetch(upstreamRequest, {
+        cf: { cacheTtl: 0 },
       });
-
-      return fetch(upstreamRequest);
+    } catch (_) {
+      return plain(
+        502,
+        "Leadstart Translate: origin request failed. Check DNS, TLS and primary hostname."
+      );
     }
 
-    // 3. WordPress cookie-aware edge caching across all other matched routes
-    return handleWordPressWithCookieCache(request);
+    const responseHeaders = new Headers(upstream.headers);
+
+    responseHeaders.set("X-LST-Worker", "signed-subdomain-v1");
+    responseHeaders.set("X-LST-Worker-Lang", route.lang);
+    responseHeaders.set("Cache-Control", "private, no-store, max-age=0");
+    responseHeaders.append("Vary", "X-LST-Lang");
+
+    // Preserve the translated hostname during legitimate redirects.
+    if (upstream.status >= 300 && upstream.status < 400) {
+      const location = upstream.headers.get("Location");
+
+      if (location) {
+        const target = new URL(location, origin);
+
+        if (target.hostname.toLowerCase() === route.root) {
+          // Detect canonical redirects that would hide routing failures.
+          if (
+            target.pathname === origin.pathname &&
+            target.search === origin.search
+          ) {
+            return plain(
+              502,
+              "Leadstart Translate: WordPress redirected the translated request to its primary hostname. Check subdomain mode, language settings and the edge token.",
+              {
+                "X-LST-Worker": "signed-subdomain-v1",
+                "X-LST-Worker-Lang": route.lang,
+              }
+            );
+          }
+
+          target.hostname = incoming.hostname;
+          responseHeaders.set("Location", target.toString());
+        }
+      }
+    }
+
+    return new Response(upstream.body, {
+      status: upstream.status,
+      statusText: upstream.statusText,
+      headers: responseHeaders,
+    });
   },
 };
