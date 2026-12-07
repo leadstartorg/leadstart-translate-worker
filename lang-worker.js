@@ -1,4 +1,3 @@
-
 const ROOT_TOKEN_BINDINGS = Object.freeze({
   "leadstart.org": "LEADSTART_TOKEN_ORG",
   "leadstart.media": "LEADSTART_TOKEN_MEDIA",
